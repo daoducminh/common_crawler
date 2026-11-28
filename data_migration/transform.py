@@ -28,17 +28,9 @@ def transform():
     )
 
     f_price = (
-        df.with_columns(pl.col("price").shift(1).over("product_id").alias("prev_price"))
-        .filter(
-            (pl.col("prev_price").is_null()) | (pl.col("price") != pl.col("prev_price"))
-        )
-        .select(
-            [
-                pl.col("timestamp").dt.date().cast(pl.Utf8).alias("date"),
-                pl.col("product_id"),
-                pl.col("price"),
-            ]
-        )
+        df.with_columns(pl.col("timestamp").dt.date().alias("date"))
+        .unique(subset=["product_id", "date"], keep="last", maintain_order=True)
+        .select(["date", "product_id", "price"])
     )
 
     d_product.write_parquet(D_PRODUCT_PARQUET)

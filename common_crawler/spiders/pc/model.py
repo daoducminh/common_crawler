@@ -1,7 +1,15 @@
 from datetime import date
 
 import pendulum
-from sqlalchemy import TIMESTAMP, BigInteger, Date, Integer, String
+from sqlalchemy import (
+    TIMESTAMP,
+    BigInteger,
+    Date,
+    ForeignKey,
+    Integer,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -35,8 +43,11 @@ class DpcProduct(Base):
 
 class FpcPrice(Base):
     __tablename__ = "f_pc_price"
+    __table_args__ = (UniqueConstraint("product_id", "date"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     date: Mapped[date] = mapped_column(Date)
-    product_id: Mapped[str] = mapped_column(String)
+    product_id: Mapped[str] = mapped_column(
+        String, ForeignKey("d_pc_product.product_id")
+    )
     price: Mapped[int] = mapped_column(BigInteger)

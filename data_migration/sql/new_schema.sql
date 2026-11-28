@@ -7,6 +7,7 @@ create table if not exists d_pc_product (
   latest_price_at timestamptz
 );
 
+-- One price observation per product per crawl date, including unchanged prices.
 create table if not exists f_pc_price (
   id bigserial primary key,
   date date not null,

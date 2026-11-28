@@ -1,6 +1,6 @@
 -- Staging table for the GAS -> Cloudflare Worker -> CockroachDB PC price
 -- pipeline. The crawler stages EVERYTHING it crawls here (PUT), then a single
--- finish action computes the real price changes against f_pc_price history,
+-- finish action writes each crawled product's daily price to f_pc_price,
 -- updates d_pc_product, refreshes v_price_daily, and clears this table.
 --
 -- It is a NORMAL table (not TEMPORARY): Worker/GAS requests span many
