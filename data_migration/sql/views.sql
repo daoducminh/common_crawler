@@ -1,4 +1,4 @@
--- Forward-fills f_pc_price (change-only rows) into one row per product per day,
+-- Forward-fills f_pc_price (daily crawl observations) into one row per product per day,
 -- joined with d_pc_product attributes so Looker Studio can filter on
 -- date, name, source, category directly from this single view.
 

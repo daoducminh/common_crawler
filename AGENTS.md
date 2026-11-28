@@ -18,16 +18,16 @@ cron workflows.
   - `pc/base_spider.py` – HTML/CSS base class for PC-price spiders; subclasses define
     categories + CSS selectors (`appc.py` is the current subclass)
   - `pc/model.py` – SQLAlchemy models for the PC price DB (`pc_price`)
-  - `pc/pipeline.py` – `CockroachDBPipeline`, staging-based writer (see mechanic below)
+  - `pc/pipeline.py` – staging-based `CockroachDBPipeline`
   - `hhpc.py` – JSON AJAX API spider for hoanghapc.vn (Basic-auth token via `-a token=...`),
     uses the same pipeline
   - `cellphones/`, `finances/`, `core_keeper.py` – other targets with their own pipelines/DBs
 - `data_migration/` – one-time migration from the legacy single-table schema to dim/fact:
-  `pull.py` (paged read of legacy `f_price`) → `transform.py` (polars: build dims + change-only facts)
+  `pull.py` (paged read of legacy `f_price`) → `transform.py` (polars: build dims + daily facts)
   → `push.py` (upsert into new tables + refresh view). `sql/` holds the canonical DDL.
 - `data_migration/sql/`
   - `new_schema.sql` – `d_pc_product` (dim: product attributes + latest price),
-    `f_pc_price` (fact: one row per actual price change per day, `unique(product_id, date)`)
+    `f_pc_price` (fact: one row per product per crawl date, including unchanged prices)
   - `staging.sql` – `stg_pc_price`: crawl buffer, PK `(source, product_id)`
   - `views.sql` – `v_price_daily` materialized view: forward-filled price-per-product-per-day
     for Looker Studio, must be refreshed after data changes
@@ -44,18 +44,16 @@ Pipeline flow per crawl run:
 1. `open_spider` (begin): clear `stg_pc_price`.
 2. `process_item`: upsert each crawled item into `stg_pc_price`
    (`on conflict (source, product_id)`) — chunk retries are idempotent.
-3. `close_spider` (finish), one transaction:
-   fact rows for prices differing from `d_pc_product.latest_price` → upsert new/changed
-   dim rows (incl. rename/recategorisation) → first fact row for brand-new products →
-   clear staging. Afterwards: `refresh materialized view v_price_daily`.
+3. `close_spider` (finish), one transaction: upsert the latest product attributes and price
+   into `d_pc_product`, insert one fact row per product and crawl date (including unchanged
+   prices), then clear staging. Afterwards: `refresh materialized view v_price_daily`.
 
-Consequences: unchanged prices never create fact rows; the dim always stores the newest
-observed price so the next run can diff against it.
+The dimension stores the newest observed product attributes and price. The fact table stores
+daily observations, including unchanged prices.
 
 ## Environment variables
 
-Pipeline reads scrapy settings named after these constants, falling back to OS env when
-`ENV=dev` (local runs, GitHub Actions):
+Pipeline settings fall back to OS env when `ENV=dev` (local runs, GitHub Actions):
 
 - `ENV` – set to `dev` outside Zyte
 - `DATABASE_URL` – full CockroachDB Cloud connection string, e.g.
@@ -74,7 +72,9 @@ Pipeline reads scrapy settings named after these constants, falling back to OS e
 uv sync                                        # install deps (Python 3.12)
 uv run scrapy list                             # list spiders
 ENV=dev DATABASE_URL=cockroachdb://USER:PASSWORD@HOST:26257/pc_price?sslmode=verify-full \
-  uv run scrapy crawl hhpc -a token=$HHPC_TOKEN   # run locally / in CI
+  uv run scrapy crawl appc                     # local PC crawl
+ENV=dev DATABASE_URL=cockroachdb://USER:PASSWORD@HOST:26257/pc_price?sslmode=verify-full \
+  uv run scrapy crawl hhpc -a token=$HHPC_TOKEN  # local HHPC crawl
 uv export --format requirements-txt > requirements.txt  # used by Zyte deploy
 ```
 

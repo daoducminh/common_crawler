@@ -68,54 +68,24 @@ class CockroachDBPipeline:
         return item
 
     _FINISH_STATEMENTS = [
-        # fact rows for existing products whose price changed (dim still holds
-        # the old latest_price at this point)
-        """
-        insert into f_pc_price (date, product_id, price)
-        select s.crawled_at, s.product_id, s.price::bigint
-        from stg_pc_price s
-        join d_pc_product d on d.product_id = s.product_id
-        where d.latest_price is distinct from s.price
-        on conflict (product_id, date) do nothing
-        """,
-        # brand-new products -> dim
+        # Upsert dimensions first so daily fact rows satisfy the foreign key.
         """
         insert into d_pc_product (product_id, name, source, category, latest_price, latest_price_at)
         select s.product_id, s.name, s.source, s.category, s.price::bigint, s.crawled_at::timestamptz
         from stg_pc_price s
-        left join d_pc_product d on d.product_id = s.product_id
-        where d.product_id is null
-        on conflict (product_id) do nothing
+        on conflict (product_id) do update set
+            name = excluded.name,
+            source = excluded.source,
+            category = excluded.category,
+            latest_price = excluded.latest_price,
+            latest_price_at = excluded.latest_price_at
         """,
-        # first-ever fact row for brand-new products
+        # Keep one observation per product and date, even when the price repeats.
         """
         insert into f_pc_price (date, product_id, price)
         select s.crawled_at, s.product_id, s.price::bigint
         from stg_pc_price s
-        where not exists (
-            select 1 from f_pc_price f where f.product_id = s.product_id
-        )
-        on conflict (product_id, date) do nothing
-        """,
-        # dim latest price refresh for changed products
-        """
-        update d_pc_product d
-        set latest_price = s.price::bigint,
-            latest_price_at = s.crawled_at::timestamptz,
-            name = s.name,
-            category = s.category
-        from stg_pc_price s
-        where s.product_id = d.product_id
-          and d.latest_price is distinct from s.price
-        """,
-        # metadata drift (rename / recategorisation) without price change
-        """
-        update d_pc_product d
-        set name = s.name,
-            category = s.category
-        from stg_pc_price s
-        where s.product_id = d.product_id
-          and (d.name is distinct from s.name or d.category is distinct from s.category)
+        on conflict (product_id, date) do update set price = excluded.price
         """,
         # done -> empty staging inside the finish transaction
         "delete from stg_pc_price",
